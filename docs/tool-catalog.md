@@ -3230,6 +3230,7 @@ Count the tokens a message would cost on a MiniMax model, without generating any
       "type": "string",
       "description": "The model to measure against; deployment default when omitted.",
       "enum": [
+        "MiniMax-M4",
         "MiniMax-M3.1-Flash",
         "MiniMax-M3"
       ]

@@ -114,10 +114,11 @@ export const Config = z.object({
  */
 export function apply(ctx: Context, config: Config): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+  const settingsNs = ctx.fiber.entry?.options.id ?? name
   ctx.llm.registerConfigurableProviders([{
     provider: FOURSAPI_PROVIDER,
     displayName: '4SAPI',
-    settingsNs: ctx.fiber.entry?.options.id ?? name,
+    settingsNs,
     settingsPath: [],
   }])
   registerFoursapiProvider(ctx, {
@@ -127,5 +128,6 @@ export function apply(ctx: Context, config: Config): void {
     models: () => config.models.get(),
     pricing: () => config.pricing.get(),
     usePricingEndpoint: () => config.usePricingEndpoint.get(),
+    settingsNs,
   })
 }

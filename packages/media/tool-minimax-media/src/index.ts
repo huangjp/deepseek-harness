@@ -1191,7 +1191,7 @@ export function apply(ctx: Context, config: Config): void {
       text: { type: 'string', required: true, description: 'The text to measure.' },
       model: {
         type: 'string',
-        enum: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
+        enum: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'],
         description: 'The model to measure against; deployment default when omitted.',
       },
       serviceTier: {

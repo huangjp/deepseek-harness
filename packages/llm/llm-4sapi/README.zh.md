@@ -45,6 +45,10 @@ kind: "package-reference"
 
 没有密钥时不列出模型，模型路由器点名这条路由时会跳过该候选。引用解析不到密钥时，直接请求以 `MISSING_CREDENTIAL` 失败。
 
+这条路由也回应模型页的**「获取可用模型」**动作：它在卡片当前指定的中转站上读取 `GET /v1/models`，并把它找到的模型提供给用户。回复带着中转站公布的 id 与它披露的上下文窗口；页面保留下来的模型写进 `models`，从那以后就替换掉拉取到的目录。`models` 为空时，路由继续跟随中转站自己的列表。
+
+读不到的列表会说明真正失败的是什么——连不上的 URL、主机返回的 HTTP 状态、回复不是 JSON 时声明的 content type，或超出上限的字节数；密钥被拒时会点名是在哪个主机上被拒的。卡片的主机列表就是文档里那几个中转站主机；部署在别的主机上时在配置里设 `baseURL`。这条路由需要到该主机的出站 HTTPS：Harness 在自己进程里发请求，所以只有通过进程看不见的系统代理才能到达的主机，在这里表现为连接失败而不是目录。
+
 ```yaml
 - id: llm-4sapi
   name: '@deepseek-ai/dsh-llm-4sapi'
@@ -64,6 +68,8 @@ kind: "package-reference"
 ## 实现原理
 
 `apply` 注册模型页上的一行（`settingsNs` 是本插件的入口 id，`settingsPath` 为空，因此这一行没有删除控件），并把一份 profile 交给 `PiAiAdapter`：`api: openai-completions`，以及当前的模型列表。有密钥且 `models` 为空时，列表来自 `GET /v1/models`，并缓存到密钥、接入域名或手工列表发生变化。拉取失败后 30 秒内沿用上一次结果。列表接口返回 401 或 403 时清空目录。
+
+本插件命名空间下的模型发现读取同一个接口，回答时给出它公布的 id 与披露的上下文窗口。它从不写配置：模型页展示这份回答，用户保留下来的模型记进 `models`。
 
 `claudeProtocol: anthropic` 把 `claude-*` 改写到 `anthropic-messages`，并去掉这些模型根路径上的 `/v1`，因为 Messages 客户端自己会补上 `/v1/messages`。这些模型提供推理档位 `off`、`low`、`medium`、`high`。其他 id 仍走 Chat Completions。默认情况下每个 id，包括 Claude，都走 Chat Completions。
 

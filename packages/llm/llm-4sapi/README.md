@@ -45,6 +45,10 @@ The card's host list is the relay root, including `/v1`. The default is `https:/
 
 No key lists no models, and a model router that names the route skips that candidate. A reference that resolves to no key fails a direct request with `MISSING_CREDENTIAL`.
 
+The route also answers the Models page's **Fetch available models** action: it reads `GET /v1/models` on the relay the card currently names and offers the models it finds. The reply carries the ids the relay publishes and the context window it discloses; the models the page keeps are written into `models`, which replaces the fetched catalog from then on. An empty `models` keeps the route following the relay's own listing.
+
+A listing that cannot be read reports what actually failed — the URL that could not be reached, the HTTP status the host returned, the declared content type when the reply was not JSON, or the byte ceiling a body exceeded — and a refused key names the host it was refused on. The card's host list is the documented relay hosts; a deployment on another host sets `baseURL` in configuration. This route needs outbound HTTPS to that host: the Harness sends the request from its own process, so a host reachable only through a system proxy the process cannot see is a connection failure here rather than a catalog.
+
 ```yaml
 - id: llm-4sapi
   name: '@deepseek-ai/dsh-llm-4sapi'
@@ -64,6 +68,8 @@ No key lists no models, and a model router that names the route skips that candi
 ## Understand the implementation
 
 `apply` registers a Models-page row (`settingsNs` is this plugin's entry id, `settingsPath` empty so the row has no delete control) and hands `PiAiAdapter` one profile: `api: openai-completions` and the current model list. The list is fetched from `GET /v1/models` when a key is present and `models` is empty, then cached until the key, the base URL, or the override changes. A failed listing is reused for 30 seconds. HTTP 401 or 403 on the listing clears the catalog.
+
+The model discovery under this plugin's namespace reads the same endpoint and answers with the ids it published and the context window it disclosed. It never writes configuration: the Models page shows the answer, and the models the user keeps are recorded in `models`.
 
 `claudeProtocol: anthropic` rewrites `claude-*` models onto `anthropic-messages` and strips `/v1` from their root, because the Messages client appends `/v1/messages` itself. Those models advertise reasoning levels `off`, `low`, `medium`, and `high`. Other ids stay on chat completions. The default leaves every id, including Claude, on chat completions.
 

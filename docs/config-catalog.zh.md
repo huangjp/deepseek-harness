@@ -2371,7 +2371,7 @@ export interface Config extends ProtocolConfig, ModelListingConfig {
 
 - `inject`: `llm`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/llm/llm-minimax/src/index.ts:45`](../packages/llm/llm-minimax/src/index.ts)
+- `source`: [`packages/llm/llm-minimax/src/index.ts:64`](../packages/llm/llm-minimax/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration: where the route points and how it authenticates. */
@@ -2382,10 +2382,35 @@ export interface Config {
   baseURL: Volatile<string>
   /** Thinking depth a request that names none materializes; MiniMax defaults to `max`. */
   reasoningEffort: Volatile<MiniMaxEffort>
+  /**
+   * Models served in addition to the ones this build declares. An entry
+   * naming a declared model corrects it; an entry naming any other model adds
+   * it. The field is volatile, so a write reaches the route without a restart.
+   */
+  additionalModels: Volatile<readonly MiniMaxModelConfig[]>
 }
 
 /** One MiniMax thinking depth. */
 export type MiniMaxEffort = typeof MINIMAX_EFFORTS[number]
+
+/**
+ * One model a deployment declares for this route.
+ *
+ * Every field the model leaves out is the one this build derives from the
+ * model's id, so a declaration that corrects one fact corrects only that fact.
+ */
+export interface MiniMaxModelConfig {
+  /** Model id a request names. */
+  id: string
+  /** Name the selector shows; defaults to the id. */
+  name?: string
+  /** Request modalities the model accepts. */
+  input?: readonly ('text' | 'image')[]
+  /** Maximum combined request and response context, in tokens. */
+  contextWindow?: number
+  /** Maximum output tokens. */
+  maxTokens?: number
+}
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-llm-minimax -->
 

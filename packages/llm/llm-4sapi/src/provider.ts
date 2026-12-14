@@ -67,6 +67,11 @@ export interface FoursapiRouteOptions {
   pricing: () => readonly FoursapiPriceConfig[]
   /** Whether `GET /api/pricing` supplies rows the config does not name. */
   usePricingEndpoint: () => boolean
+  /**
+   * Settings namespace whose section configures this route; the model
+   * discovery under it answers the Models page.
+   */
+  settingsNs?: string | undefined
   /** Replacement for global `fetch`, used by tests. */
   fetch?: typeof fetch
   /** Clock for the failed-listing cooldown. Tests inject one. */
@@ -386,7 +391,7 @@ export function registerFoursapiProvider(ctx: Context, options: FoursapiRouteOpt
       } else if (listed.kind === 'unauthorized') {
         models = []
       } else {
-        throw new LlmError('llm-4sapi: model listing failed', 'SERVER')
+        throw new LlmError(`llm-4sapi: model listing failed — ${listed.reason}`, 'SERVER')
       }
     }
     let endpointPrices: readonly FoursapiPriceConfig[] = []
@@ -463,6 +468,45 @@ export function registerFoursapiProvider(ctx: Context, options: FoursapiRouteOpt
     classifyProviderError: classifyFoursapiProviderError,
   })
   ctx.llm.registerAdapter([FOURSAPI_PROVIDER], new RefreshingAdapter(inner, refresh))
+  // The Models page can ask the relay what it currently serves, so a model it
+  // added since this build can be adopted without a release. The reply is
+  // candidate metadata: the page shows it, and the user records what it keeps.
+  if (options.settingsNs !== undefined && options.settingsNs.length > 0) {
+    ctx.llm.registerModelDiscovery(options.settingsNs, async (request, signal) => {
+      if (request.provider !== undefined && request.provider !== FOURSAPI_PROVIDER) {
+        throw new LlmError(
+          `llm-4sapi: the model discovery answers route "${FOURSAPI_PROVIDER}", not "${request.provider}"`,
+          'INVALID_DISCOVERY',
+        )
+      }
+      const baseURL = request.baseURL ?? options.baseURL()
+      const apiKey = request.apiKey ?? await resolveApiKey(ctx, credentialRef(options.apiKeyEnv()))
+      const listed = await fetchFoursapiModels({
+        baseURL,
+        apiKey,
+        ...signal === undefined ? {} : { signal },
+        ...options.fetch === undefined ? {} : { fetch: options.fetch },
+      })
+      if (listed.kind === 'unauthorized') {
+        throw new LlmError(
+          `llm-4sapi: the relay at ${baseURL} refused the API key for "${FOURSAPI_PROVIDER}"`
+          + ' (HTTP 401 or 403); check the key, or switch the card\'s host to the region it was issued for',
+          'INVALID_CREDENTIAL',
+        )
+      }
+      if (listed.kind !== 'list') {
+        // The relay's own failure is what a person has to act on: a refused
+        // connection, a status the host returned, or a reply that was not a
+        // JSON model list.
+        throw new LlmError(`llm-4sapi: the model listing could not be read — ${listed.reason}`, 'SERVER')
+      }
+      return listed.models.map(model => ({
+        id: model.id,
+        ...model.name === undefined ? {} : { name: model.name },
+        ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
+      }))
+    })
+  }
   ctx.on('llm/quota-remaining', async (request, next): Promise<QuotaRemaining | undefined> => {
     if (request.provider !== FOURSAPI_PROVIDER) return next()
     if (request.signal.aborted) return undefined

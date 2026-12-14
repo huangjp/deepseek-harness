@@ -28,7 +28,13 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024
 export type FoursapiModelFetch =
   | { readonly kind: 'list'; readonly models: readonly FoursapiListedModel[] }
   | { readonly kind: 'unauthorized' }
-  | { readonly kind: 'failed' }
+  /**
+   * The listing could not be read. `reason` names the actual failure — a
+   * refused connection, a rejected status, a body over the ceiling, or a reply
+   * that was not JSON — because the caller reports it to a person who has to
+   * decide what to fix.
+   */
+  | { readonly kind: 'failed'; readonly reason: string }
 
 /** Inputs shared by the relay reads. */
 export interface FoursapiFetchInput {
@@ -53,10 +59,12 @@ export interface FoursapiFetchInput {
  */
 export async function fetchFoursapiModels(input: FoursapiFetchInput): Promise<FoursapiModelFetch> {
   const url = foursapiModelsUrl(input.baseURL)
-  if (url === undefined) return { kind: 'failed' }
+  if (url === undefined) {
+    return { kind: 'failed', reason: `"${input.baseURL}" is not an absolute http(s) URL` }
+  }
   const response = await readJson(url, input, true)
   if (response.kind === 'unauthorized') return { kind: 'unauthorized' }
-  if (response.kind !== 'json') return { kind: 'failed' }
+  if (response.kind !== 'json') return { kind: 'failed', reason: response.reason }
   return { kind: 'list', models: readFoursapiModelList(response.body) }
 }
 
@@ -102,17 +110,20 @@ export async function fetchFoursapiRemainingRatio(input: FoursapiFetchInput): Pr
 type JsonRead =
   | { readonly kind: 'json'; readonly body: unknown }
   | { readonly kind: 'unauthorized' }
-  | { readonly kind: 'failed' }
+  | { readonly kind: 'failed'; readonly reason: string }
 
 /**
  * GET one JSON URL.
+ *
+ * Every failure carries the fact that produced it, because the same outcome
+ * reaches either a log line or a person deciding what to fix.
  * @param url - absolute URL.
  * @param input - key, signal, and optional fetch.
  * @param authorize - whether to send the bearer token.
  * @returns the parsed body, or why the read cannot be used.
  */
 async function readJson(url: string, input: FoursapiFetchInput, authorize: boolean): Promise<JsonRead> {
-  if (input.signal?.aborted) return { kind: 'failed' }
+  if (input.signal?.aborted) return { kind: 'failed', reason: 'the request was cancelled' }
   const fetchImpl = input.fetch ?? globalThis.fetch
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (authorize && input.apiKey.length > 0) headers['Authorization'] = `Bearer ${input.apiKey}`
@@ -127,27 +138,35 @@ async function readJson(url: string, input: FoursapiFetchInput, authorize: boole
     })
   } catch (error: unknown) {
     // DNS, reset, and abort all mean this read has no body. The caller retries later.
-    void error
-    return { kind: 'failed' }
+    const detail = error instanceof Error ? error.message : String(error)
+    return { kind: 'failed', reason: `${url} could not be reached (${detail})` }
   }
   if (response.status === 401 || response.status === 403) return { kind: 'unauthorized' }
-  if (!response.ok) return { kind: 'failed' }
+  if (!response.ok) {
+    // The status is the fact a person needs: 404 means the path is wrong, 405
+    // means something ahead of the relay refuses the method, 5xx is the relay's.
+    return { kind: 'failed', reason: `${url} answered HTTP ${response.status}` }
+  }
   const declared = Number(response.headers.get('content-length') ?? Number.NaN)
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return { kind: 'failed' }
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    return { kind: 'failed', reason: `${url} answered ${String(declared)} bytes, over this build's ${String(MAX_BODY_BYTES)}-byte ceiling` }
+  }
   let text: string
   try {
     text = await response.text()
   } catch (error: unknown) {
-    void error
-    return { kind: 'failed' }
+    const detail = error instanceof Error ? error.message : String(error)
+    return { kind: 'failed', reason: `reading ${url} failed (${detail})` }
   }
-  if (text.length > MAX_BODY_BYTES) return { kind: 'failed' }
+  if (text.length > MAX_BODY_BYTES) {
+    return { kind: 'failed', reason: `${url} answered ${String(text.length)} bytes, over this build's ${String(MAX_BODY_BYTES)}-byte ceiling` }
+  }
   try {
     const body: unknown = JSON.parse(text)
     return { kind: 'json', body }
-  } catch (error: unknown) {
-    // A 200 that is not JSON is not a catalog. The caller treats it as a failure.
-    void error
-    return { kind: 'failed' }
+  } catch {
+    // A 200 that is not JSON is not a catalog. Name what arrived instead.
+    const declared = response.headers.get('content-type') || 'no content type'
+    return { kind: 'failed', reason: `${url} answered ${declared}, which is not JSON: ${text.slice(0, 80)}` }
   }
 }

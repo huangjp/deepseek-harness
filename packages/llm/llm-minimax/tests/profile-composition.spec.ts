@@ -4,8 +4,8 @@
  * The Models page lists a provider only when the settings service serves the
  * namespace its directory entry names, so a plugin that registers a route
  * without publishing that namespace is invisible on the page even though the
- * route exists. This boots the real application tree — the way the desktop app
- * does — and asserts both halves.
+ * route exists. This boots the real application tree 鈥?the way the desktop app
+ * does 鈥?and asserts both halves.
  */
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,7 +19,7 @@ import Hmr from '@deepseek-ai/dsh-hmr'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import Settings from '@deepseek-ai/dsh-settings'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import * as MiniMax from '../src/index.ts'
 
 /** Boot one profile whose bundle mounts the MiniMax provider. */
@@ -83,4 +83,44 @@ it('carries the key reference the page writes and reads', async () => {
   const ctx = await composed()
   const namespace = ctx.settings.describe({ redactSecrets: true }).find(view => view.ns === 'llm-minimax')
   expect((namespace?.value as { apiKeyEnv?: string } | undefined)?.apiKeyEnv).toBe('MINIMAX_API_KEY')
+})
+
+/**
+ * The field names one published namespace schema offers.
+ *
+ * The published schema is a reference graph: the root is the node its `uid`
+ * names, and that node's `dict` holds the top-level fields.
+ * @param schema - the namespace's published schema.
+ * @returns the names of its top-level fields.
+ */
+function publishedFields(schema: unknown): string[] {
+  const root = schema as { uid?: number; refs?: Record<string, { dict?: Record<string, unknown> }> } | undefined
+  const node = root?.refs?.[String(root?.uid)]
+  return Object.keys(node?.dict ?? {})
+}
+
+it('publishes the additional-model layer to the page, so its card can offer it', async () => {
+  const ctx = await composed()
+  const namespace = ctx.settings.describe({ redactSecrets: true }).find(view => view.ns === 'llm-minimax')
+  // The page reads the namespace's published schema, and the settings service
+  // publishes only the volatile fields. A field the page cannot see is a
+  // field the page cannot offer.
+  expect(publishedFields(namespace?.schema)).toContain('additionalModels')
+})
+
+it('serves a model the Models page added, without a restart', async () => {
+  const ctx = await composed()
+  vi.stubEnv('MINIMAX_API_KEY', 'fixture-api-key')
+  try {
+    expect((await ctx.llm.listModels('minimax-official')).map(model => model.id))
+      .not.toContain('MiniMax-M2.7')
+    // The page writes the models a user adopted into the route's own layer.
+    await ctx.settings.mutate('llm-minimax', [{ op: 'set', path: ['additionalModels'], value: [{ id: 'MiniMax-M2.7' }] }])
+    const models = await ctx.llm.listModels('minimax-official')
+    expect(models.map(model => model.id)).toContain('MiniMax-M2.7')
+    // The route keeps serving the models it declares.
+    expect(models.map(model => model.id)).toContain('MiniMax-M4')
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

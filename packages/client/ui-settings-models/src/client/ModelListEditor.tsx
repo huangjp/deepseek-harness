@@ -4,7 +4,10 @@
  *
  * The list is the profile's `models` array as the card holds it: an empty list
  * means "serve this route's built-in catalog", and any entry replaces that
- * catalog, so a row is only ever added deliberately. Fetching asks the endpoint
+ * catalog, so a row is only ever added deliberately. A card whose profile
+ * carries an additional-model layer hands the editor that layer instead: the
+ * rows it holds are the ones the user added, and the route serves them beside
+ * the models it declares. Fetching asks the endpoint
  * **the form currently shows** — including a key typed but not yet saved — so
  * adding a provider is one pass instead of save-then-return; the reply is
  * candidates the user picks from, never configuration written behind them. The
@@ -68,6 +71,25 @@ export interface ProbeTarget {
   apiKey?: string
 }
 
+/**
+ * The family's own wording for the list's labels, already localized. A family
+ * whose rows are served beside the route's own models says so in its own
+ * words; the default wording belongs to a list that replaces the route's
+ * catalog.
+ */
+export interface ModelListLabels {
+  /** Heading above the rows. */
+  title?: string
+  /** Badge shown while the user layer owns no rows. */
+  inherited?: string
+  /** Badge shown while the user layer owns rows. */
+  customized?: string
+  /** Message shown while the list holds no rows. */
+  empty?: string
+  /** Action that returns the list to the route's own rows. */
+  reset?: string
+}
+
 /** Props of {@link ModelListEditor}. */
 export interface ModelListEditorProps {
   /** The rows as currently drafted. */
@@ -103,6 +125,23 @@ export interface ModelListEditorProps {
   operations: ModelsOperations
   /** Section copy. */
   t: (key: keyof typeof en) => string
+  /** The family's own wording for the list's labels; absent uses the default. */
+  labels?: ModelListLabels
+  /**
+   * Whether a candidate starts checked while the list holds no row of its own.
+   *
+   * A list that replaces a route's catalog starts empty and full, because an
+   * empty list means the whole catalog there. A list that only adds to one
+   * starts empty and empty, so adopting a model is deliberate.
+   */
+  emptyListSelectsAll?: boolean | undefined
+  /**
+   * Whether each row offers the wire-compatibility switches. Absent offers
+   * them; a family whose models declare no compatibility object passes false,
+   * because a switch the route cannot read would be a control that does
+   * nothing.
+   */
+  compatEditing?: boolean | undefined
   /** Disable every control (read-only deployment or a pending write). */
   disabled: boolean
   /**
@@ -157,6 +196,15 @@ function adopt(candidate: LlmDiscoveredModel): ModelDraft {
 export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const { models, onChange, probe, operations, t, disabled, onBusyChange } = props
   const { catalogProvider } = props
+  // The family's own wording for the list's labels; the default belongs to a
+  // list that replaces the route's catalog.
+  const labels = {
+    title: props.labels?.title ?? t('models'),
+    inherited: props.labels?.inherited ?? t('modelsInherited'),
+    customized: props.labels?.customized ?? t('modelsCustomized'),
+    empty: props.labels?.empty ?? t('modelsEmpty'),
+    reset: props.labels?.reset ?? t('resetModels'),
+  }
   const [busy, setBusy] = useState(false)
   useEffect(() => { onBusyChange(busy) }, [busy, onBusyChange])
   const [failure, setFailure] = useState<string | undefined>(undefined)
@@ -245,10 +293,13 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   }
 
   // The picker opens on the current list so a few models can be added or
-  // removed in one place. A list with no identified model serves the whole
-  // catalog or nothing yet, so every candidate starts checked.
+  // removed in one place. A list that replaces the route's catalog serves the
+  // whole catalog while it holds no row of its own, so every candidate starts
+  // checked; a list that only adds to the route's catalog starts empty, so
+  // every candidate starts unchecked and adoption is deliberate.
   const configuredIds = new Set(models.map(model => textOf(model, 'id')).filter(id => id.length > 0))
-  const pickedByDefault = (id: string): boolean => configuredIds.size === 0 || configuredIds.has(id)
+  const emptyListSelectsAll = props.emptyListSelectsAll !== false
+  const pickedByDefault = (id: string): boolean => (emptyListSelectsAll && configuredIds.size === 0) || configuredIds.has(id)
   const isPicked = (id: string): boolean => pickedByDefault(id) !== flipped.has(id)
 
   const activeCandidates = candidates ?? []
@@ -271,8 +322,9 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     .filter(candidate => isPicked(candidate.id) && !keptIds.has(candidate.id))
     .map(adopt)
   // An empty list serves the whole catalog, so emptying a non-empty list
-  // would restore every model instead of removing the unchecked ones.
-  const emptiesList = models.length > 0 && keptRows.length === 0 && addedRows.length === 0
+  // would restore every model instead of removing the unchecked ones. A list
+  // that only adds to a catalog may be emptied: that is what it is for.
+  const emptiesList = emptyListSelectsAll && models.length > 0 && keptRows.length === 0 && addedRows.length === 0
 
   const adoptPicked = (): void => {
     onChange([...keptRows, ...addedRows])
@@ -310,15 +362,15 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // draft with neither has nothing to ask about.
   const askable = probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
   return (
-    <section className={styles['modelCatalog']} aria-label={t('models')}>
+    <section className={styles['modelCatalog']} aria-label={labels.title}>
       <div className={styles['modelListHead']}>
         <div className={styles['modelCatalogHeading']}>
-          <span className={styles['modelCatalogTitle']}>{t('models')}</span>
+          <span className={styles['modelCatalogTitle']}>{labels.title}</span>
           {props.overridden === undefined
             ? null
             : (
               <span className={styles['modelCatalogMeta']}>
-                {props.overridden ? t('modelsCustomized') : t('modelsInherited')}
+                {props.overridden ? labels.customized : labels.inherited}
               </span>
             )}
         </div>
@@ -330,7 +382,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
               disabled={disabled}
               onClick={() => { rowState.reset(); props.onReset?.() }}
             >
-              {t('resetModels')}
+              {labels.reset}
             </button>
           )
           : null}
@@ -346,7 +398,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           {busy ? t('fetching') : t('fetchModels')}
         </button>
       </div>
-      {models.length === 0 ? <p className={styles['modelEmpty']}>{t('modelsEmpty')}</p> : null}
+      {models.length === 0 ? <p className={styles['modelEmpty']}>{labels.empty}</p> : null}
       <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="">
         {rowState.rows.map(({ model, key, expanded, order }, index) => (
           <ModelRow
@@ -359,7 +411,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
             inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
             inputLoading={catalogProvider !== undefined && catalog === undefined}
             reasoningLevels={props.reasoningLevels}
-            compat={{
+            compat={props.compatEditing === false ? undefined : {
               value: model.compat,
               onChange: (compat) => {
                 // The row is rebuilt rather than spread over, so a cleared

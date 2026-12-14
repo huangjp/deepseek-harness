@@ -48,6 +48,7 @@ describe('MiniMax route', () => {
 
   it('offers exactly the depths MiniMax documents, from low to max', () => {
     expect(MINIMAX_EFFORTS).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(getSupportedThinkingLevels(model('MiniMax-M4'))).toEqual([...MINIMAX_EFFORTS])
     expect(getSupportedThinkingLevels(model('MiniMax-M3.1-Flash'))).toEqual([...MINIMAX_EFFORTS])
   })
 
@@ -56,12 +57,14 @@ describe('MiniMax route', () => {
     expect(route().reasoning).toBe('max')
   })
 
-  it('never offers off on the model that rejects disabled thinking', () => {
-    const map = model('MiniMax-M3.1-Flash').thinkingLevelMap
-    // `off` pinned to null is how the catalog refuses a level: sending
-    // `thinking: {"type":"disabled"}` here answers 400.
-    expect(map).toMatchObject({ off: null })
-    expect(getSupportedThinkingLevels(model('MiniMax-M3.1-Flash'))).not.toContain('off')
+  it('never offers off on the models that always think', () => {
+    for (const id of ['MiniMax-M4', 'MiniMax-M3.1-Flash']) {
+      const map = model(id).thinkingLevelMap
+      // `off` pinned to null is how the catalog refuses a level: sending
+      // `thinking: {"type":"disabled"}` here answers 400.
+      expect(map).toMatchObject({ off: null })
+      expect(getSupportedThinkingLevels(model(id))).not.toContain('off')
+    }
   })
 
   it('keeps off on the model whose thinking starts disabled', () => {

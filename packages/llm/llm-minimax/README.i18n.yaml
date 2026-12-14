@@ -9,17 +9,20 @@
   en: 873f7b79954deb5c
   zh: 62853fb2d7eefe9d
 /deepseek-ai-dsh-llm-minimax/summary:
-  en: b032cfef2befd69e
-  zh: d17976c59a9959cf
+  en: 6f8f98da2bccebf5
+  zh: 5e50d5b9d41fe2cd
 /deepseek-ai-dsh-llm-minimax/table-of-contents:
   en: b563e4ec4727d0de
   zh: af6306104c97c56f
 /deepseek-ai-dsh-llm-minimax/use-this-package:
-  en: e605bd351d1ec2af
-  zh: 7d8aa8425d40cef9
+  en: 7dffd2d27bb84586
+  zh: b5b90a51d304780e
+/deepseek-ai-dsh-llm-minimax/use-this-package/loading-the-models-minimax-currently-serves:
+  en: eba7f4ea2bfe5488
+  zh: c31ac72d3fd036c2
 /deepseek-ai-dsh-llm-minimax/understand-the-implementation:
-  en: 17093bb0a69007dd
-  zh: 9aa9389179f22be4
+  en: 880c63dbd1cb0cd9
+  zh: 5525906db343aae0
 /deepseek-ai-dsh-llm-minimax/further-exploration:
   en: 583af3d9db3a96f4
   zh: 6e42dc88581384bc
@@ -33,14 +36,14 @@
   en: 63f076d5c0498fba
   zh: 474d40dc2ab136e8
 /deepseek-ai-dsh-llm-minimax/model-experience/chat-turn-through-the-built-in-route/token-effect:
-  en: acf72dc8eed4dcf8
-  zh: fba903c0a132b6f0
+  en: 6ff411a62a6de7d1
+  zh: 2923e7dfcfea0bd8
 /deepseek-ai-dsh-llm-minimax/model-experience/chat-turn-through-the-built-in-route/kv-cache-effect:
   en: f3dee26537fc7673
   zh: 6cc0d46c7652c221
 /deepseek-ai-dsh-llm-minimax/known-limitations-and-deferred-work:
-  en: 7dae1575799d6093
-  zh: 71292c24d94d6e98
+  en: 6f4ce0bd8ad9e9b1
+  zh: 42bd7a8fcfa9d77c
 /deepseek-ai-dsh-llm-minimax/known-limitations-and-deferred-work/dev-note:
   en: fddb927caddc7675
   zh: 9bffda3072695dfd

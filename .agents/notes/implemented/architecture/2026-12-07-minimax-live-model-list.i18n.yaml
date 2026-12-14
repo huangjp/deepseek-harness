@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for 2026-12-07-minimax-live-model-list.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-07-minimax-live-model-list.md
+/agent-note-minimax-live-model-list-and-derived-model-facts:
+  en: 10719fcb823133b0
+  zh: 071d70418ad78892
+/agent-note-minimax-live-model-list-and-derived-model-facts/problem:
+  en: c23451c81c295f0e
+  zh: cc7622a02a1e82c4
+/agent-note-minimax-live-model-list-and-derived-model-facts/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/agent-note-minimax-live-model-list-and-derived-model-facts/decision/the-listing-is-read-through-the-model-discovery-seam:
+  en: 8a7729afb197d5c4
+  zh: 0526fc4c26dbfa51
+/agent-note-minimax-live-model-list-and-derived-model-facts/decision/capabilities-are-derived-from-the-model-id:
+  en: 491a597e72c40efc
+  zh: 52a9edd2aa843613
+/agent-note-minimax-live-model-list-and-derived-model-facts/decision/a-declaration-corrects-one-fact:
+  en: 0eb4343f69d56713
+  zh: 32afbaf51e5a2615
+/agent-note-minimax-live-model-list-and-derived-model-facts/alternatives-considered:
+  en: f531c30295ab6f0d
+  zh: 32903da15c4fe2f2
+/agent-note-minimax-live-model-list-and-derived-model-facts/consequences:
+  en: 5465fab077dce827
+  zh: a7fcebc1a1841d66
+/agent-note-minimax-live-model-list-and-derived-model-facts/testing:
+  en: 1571359d162d14e7
+  zh: b391631aae43084d

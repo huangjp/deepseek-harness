@@ -3237,6 +3237,7 @@ web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可�
       "type": "string",
       "description": "The model to measure against; deployment default when omitted.",
       "enum": [
+        "MiniMax-M4",
         "MiniMax-M3.1-Flash",
         "MiniMax-M3"
       ]

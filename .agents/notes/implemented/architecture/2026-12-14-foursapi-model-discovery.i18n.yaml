@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-14-foursapi-model-discovery.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-14-foursapi-model-discovery.md
+/agent-note-the-4sapi-route-offers-its-relay-s-listing-on-the-models-page:
+  en: 5644704ff0c0f5fa
+  zh: 765c0d830e43e604
+/agent-note-the-4sapi-route-offers-its-relay-s-listing-on-the-models-page/problem:
+  en: 3bb4ca9488f9d580
+  zh: 704f880fbb37cadd
+/agent-note-the-4sapi-route-offers-its-relay-s-listing-on-the-models-page/decision:
+  en: 44bbeaf7cce14506
+  zh: 3db99de31580b01a
+/agent-note-the-4sapi-route-offers-its-relay-s-listing-on-the-models-page/alternatives-considered:
+  en: 10697fdf0d813eda
+  zh: e5fbb82a2907d57c
+/agent-note-the-4sapi-route-offers-its-relay-s-listing-on-the-models-page/consequences:
+  en: 709d692c724f50fa
+  zh: 3183b51d9df08f21
+/agent-note-the-4sapi-route-offers-its-relay-s-listing-on-the-models-page/testing:
+  en: b78c18e369c3a582
+  zh: 1b363aea361500d6

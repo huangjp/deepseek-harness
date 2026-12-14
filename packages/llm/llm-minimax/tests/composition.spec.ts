@@ -75,7 +75,7 @@ it('serves the settings namespace the page reads the key reference from', async 
   }
 })
 
-it('offers no model until a key is stored, and the two models once it is', async () => {
+it('offers no model until a key is stored, and the three models once it is', async () => {
   const ctx = await mount()
   try {
     vi.stubEnv('MINIMAX_API_KEY', '')
@@ -83,7 +83,7 @@ it('offers no model until a key is stored, and the two models once it is', async
 
     vi.stubEnv('MINIMAX_API_KEY', 'fixture-api-key')
     const models = await ctx.llm.listModels('minimax-official')
-    expect(models.map(model => model.id)).toEqual(['MiniMax-M3.1-Flash', 'MiniMax-M3'])
+    expect(models.map(model => model.id)).toEqual(['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'])
   } finally {
     await ctx.fiber.dispose()
     vi.unstubAllEnvs()

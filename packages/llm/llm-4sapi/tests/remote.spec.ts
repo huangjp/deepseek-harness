@@ -48,66 +48,61 @@ describe('4SAPI remote reads', () => {
   })
 
   it('reports a transport failure, a non-JSON body, and an oversized reply as failed', async () => {
-    const down = jsonFetch(() => { throw new Error('reset') })
-    await expect(fetchFoursapiModels({
-      baseURL: 'https://4sapi.com/v1',
-      apiKey: 'sk-test',
-      fetch: down.fetch,
-    })).resolves.toEqual({ kind: 'failed' })
+    // Each failure names the fact behind it, because that string reaches the
+    // person deciding what to fix.
+    const reasonOf = async (fetch: typeof globalThis.fetch, baseURL = 'https://4sapi.com/v1'): Promise<string> => {
+      const outcome = await fetchFoursapiModels({ baseURL, apiKey: 'sk-test', fetch })
+      if (outcome.kind !== 'failed') throw new Error(`expected a failure, got ${outcome.kind}`)
+      return outcome.reason
+    }
 
-    const text = jsonFetch(() => new Response('not-json', { status: 200 }))
-    await expect(fetchFoursapiModels({
-      baseURL: 'https://4sapi.com/v1',
-      apiKey: 'sk-test',
-      fetch: text.fetch,
-    })).resolves.toEqual({ kind: 'failed' })
-
-    const status = jsonFetch(() => new Response('no', { status: 500 }))
-    await expect(fetchFoursapiModels({
-      baseURL: 'https://4sapi.com/v1',
-      apiKey: 'sk-test',
-      fetch: status.fetch,
-    })).resolves.toEqual({ kind: 'failed' })
-
-    const huge = jsonFetch(() => new Response('{}', {
+    expect(await reasonOf(jsonFetch(() => { throw new Error('reset') }).fetch))
+      .toMatch(/could not be reached \(reset\)/)
+    expect(await reasonOf(jsonFetch(() => new Response('not-json', { status: 200 })).fetch))
+      .toMatch(/not JSON: not-json/)
+    expect(await reasonOf(jsonFetch(() => new Response('no', { status: 500 })).fetch))
+      .toMatch(/answered HTTP 500/)
+    expect(await reasonOf(jsonFetch(() => new Response('{}', {
       status: 200,
       headers: { 'content-length': String(5 * 1024 * 1024) },
-    }))
-    await expect(fetchFoursapiModels({
-      baseURL: 'https://4sapi.com/v1',
-      apiKey: 'sk-test',
-      fetch: huge.fetch,
-    })).resolves.toEqual({ kind: 'failed' })
-
-    const longBody = jsonFetch(() => new Response(`{"data":[]}${' '.repeat(4 * 1024 * 1024)}`, { status: 200 }))
-    await expect(fetchFoursapiModels({
-      baseURL: 'https://4sapi.com/v1',
-      apiKey: 'sk-test',
-      fetch: longBody.fetch,
-    })).resolves.toEqual({ kind: 'failed' })
+    })).fetch)).toMatch(/over this build's \d+-byte ceiling/)
+    expect(await reasonOf(jsonFetch(() => new Response(`{"data":[]}${' '.repeat(4 * 1024 * 1024)}`, { status: 200 })).fetch))
+      .toMatch(/over this build's \d+-byte ceiling/)
 
     const broken = new Response(new ReadableStream({
       start(controller) { controller.error(new Error('read failed')) },
     }), { status: 200 })
-    const failing: typeof fetch = () => Promise.resolve(broken)
-    await expect(fetchFoursapiModels({
-      baseURL: 'https://4sapi.com/v1',
-      apiKey: 'sk-test',
-      fetch: failing,
-    })).resolves.toEqual({ kind: 'failed' })
+    expect(await reasonOf(() => Promise.resolve(broken))).toMatch(/reading .* failed \(read failed\)/)
 
-    await expect(fetchFoursapiModels({
+    // A stream that errors with something that is not an Error still yields a
+    // readable reason.
+    const brokenPlain = new Response(new ReadableStream({
+      start(controller) { controller.error('stream aborted') },
+    }), { status: 200 })
+    expect(await reasonOf(() => Promise.resolve(brokenPlain))).toMatch(/reading .* failed \(stream aborted\)/)
+
+    // A cancelled request never reached the relay, and says so rather than
+    // claiming the relay refused it.
+    const aborted = await fetchFoursapiModels({
       baseURL: 'https://4sapi.com/v1',
       apiKey: 'sk-test',
       signal: AbortSignal.abort(),
       fetch: jsonFetch(() => Response.json({})).fetch,
-    })).resolves.toEqual({ kind: 'failed' })
+    })
+    expect(aborted).toEqual({ kind: 'failed', reason: 'the request was cancelled' })
 
-    await expect(fetchFoursapiModels({
-      baseURL: 'not a url',
-      apiKey: 'sk-test',
-      fetch: jsonFetch(() => Response.json({})).fetch,
-    })).resolves.toEqual({ kind: 'failed' })
+    expect(await reasonOf(jsonFetch(() => Response.json({})).fetch, 'not a url'))
+      .toBe('"not a url" is not an absolute http(s) URL')
+
+    // A transport that throws something that is not an Error still has to
+    // produce a readable reason.
+    expect(await reasonOf(jsonFetch(() => { throw 'connection reset' }).fetch))
+      .toMatch(/could not be reached \(connection reset\)/)
+
+    // A body that fails while it is being read names the read failure, and a
+    // JSON-looking reply with no declared type still reports what arrived.
+    const noType = new Response('plain text', { status: 200, headers: { 'content-type': '' } })
+    expect(await reasonOf(() => Promise.resolve(noType))).toMatch(/answered no content type, which is not JSON/)
   })
 
   it('reads public prices without a key and ignores a failed pricing endpoint', async () => {

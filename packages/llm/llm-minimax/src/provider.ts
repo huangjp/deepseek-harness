@@ -7,9 +7,9 @@
  * client drifts from the documented contract:
  *
  * - Thinking is controlled by `thinking: { type: "adaptive" }` plus
- *   `output_config.effort`. `MiniMax-M3.1-Flash` always thinks and answers
- *   `400` to `{"type":"disabled"}`, so `off` is not offered for it; `MiniMax-M3`
- *   thinks only when asked, so it keeps `off`.
+ *   `output_config.effort`. `MiniMax-M4` and `MiniMax-M3.1-Flash` always think
+ *   and answer `400` to `{"type":"disabled"}`, so `off` is not offered for
+ *   them; `MiniMax-M3` thinks only when asked, so it keeps `off`.
  * - `output_config.effort` takes `low`, `medium`, `high`, `xhigh`, or `max`,
  *   and defaults to `max`. The route therefore advertises exactly those levels
  *   and publishes `max` as its default, so the selector shows the level MiniMax
@@ -19,6 +19,11 @@
  * configures the endpoint and the credential reference, never the identity, so
  * a saved model selection keeps naming this route when the base URL or the key
  * changes.
+ *
+ * The catalog is this package's own, extended by what the deployment declares
+ * and by the models a user adopts from MiniMax's live listing; the listing
+ * itself is reached through the model-discovery seam, so a surface that offers
+ * a model to the user asks the endpoint rather than trusting a catalog entry.
  *
  * @module @deepseek-ai/dsh-llm-minimax/provider
  */
@@ -30,8 +35,19 @@ import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-fs'
 import { classifyMiniMaxProviderError, resolveMiniMaxQuotaRemaining, resolveMiniMaxQuotaWindow } from './quota.ts'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { PiAiAdapter, type PiAiModelProfile, type PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
+import { PiAiAdapter, type PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
+import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { authContextFrom, credentialStoreFrom, resolveProfiles } from '@deepseek-ai/dsh-llm-pi-ai/route-support'
+import { MINIMAX_DEFAULT_EFFORT, minimaxCatalog, minimaxModelFacts } from './catalog.ts'
+import type { MiniMaxEffort, MiniMaxModelConfig } from './catalog.ts'
+import { fetchMiniMaxModelList } from './listing.ts'
+
+export {
+  MINIMAX_DEFAULT_EFFORT,
+  MINIMAX_EFFORTS,
+  minimaxModels,
+} from './catalog.ts'
+export type { MiniMaxEffort } from './catalog.ts'
 
 /**
  * Provider route this plugin owns; a saved selection names exactly this id.
@@ -53,64 +69,15 @@ export const MINIMAX_DEFAULT_BASE_URL = 'https://api.minimax.cn/anthropic'
 /** Ambient credential name the Models page writes when the user pastes a key. */
 export const MINIMAX_DEFAULT_API_KEY_ENV = 'MINIMAX_API_KEY'
 
-/**
- * Thinking depths MiniMax accepts in `output_config.effort`, least to greatest.
- * `none` is not among them: the documented answer to it is `400`.
- */
-export const MINIMAX_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-
-/** One MiniMax thinking depth. */
-export type MiniMaxEffort = typeof MINIMAX_EFFORTS[number]
-
-/** MiniMax's own default depth when a request names none. */
-export const MINIMAX_DEFAULT_EFFORT: MiniMaxEffort = 'max'
-
-/** Context window both Messages-compatible models declare. */
+/** Context window the route publishes for a model that declares none. */
 const CONTEXT_WINDOW = 1_000_000
 
 /**
- * Output capability MiniMax recommends for both Messages-compatible models.
+ * Output capability MiniMax recommends for the Messages-compatible models.
  * MiniMax accepts up to 524,288; the recommended value keeps a request inside
  * the documented limit without asking for the extreme.
  */
 const MAX_OUTPUT_TOKENS = 131_072
-
-/** The effort → wire-value mapping every model on this route uses. */
-const EFFORT_WIRE: Readonly<Record<MiniMaxEffort, MiniMaxEffort>> = {
-  low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
-}
-
-/**
- * Model catalog of the route.
- *
- * Both entries accept images; MiniMax also accepts video content blocks, which
- * the Harness content model cannot carry yet, so a modality this build cannot
- * send is not advertised here. `MiniMax-M3.1-Flash` omits `off` because the
- * endpoint rejects a disabled-thinking request outright.
- * @returns the models this route registers.
- */
-export function minimaxModels(): PiAiModelProfile[] {
-  return [
-    {
-      id: 'MiniMax-M3.1-Flash',
-      name: 'MiniMax-M3.1-Flash',
-      contextWindow: CONTEXT_WINDOW,
-      input: ['text', 'image'],
-      reasoningEfforts: EFFORT_WIRE,
-      compat: { forceAdaptiveThinking: true, supportsTemperature: false },
-    },
-    {
-      id: 'MiniMax-M3',
-      name: 'MiniMax-M3',
-      contextWindow: CONTEXT_WINDOW,
-      input: ['text', 'image'],
-      // M3 thinks only on request: `off` sends no thinking configuration at
-      // all, and an explicit level turns adaptive thinking on.
-      reasoningEfforts: { off: null, ...EFFORT_WIRE },
-      compat: { forceAdaptiveThinking: true, supportsTemperature: false },
-    },
-  ]
-}
 
 /** Deployment choices one route resolves. */
 export interface MiniMaxRouteOptions {
@@ -120,11 +87,21 @@ export interface MiniMaxRouteOptions {
   apiKeyEnv: string
   /** Depth materialized into a request that names none; defaults to MiniMax's own. */
   reasoningEffort?: MiniMaxEffort | undefined
+  /**
+   * Models the deployment declared or adopted, read at every operation so a
+   * settings write reaches the route without a restart.
+   */
+  additionalModels?: (() => readonly MiniMaxModelConfig[]) | undefined
+  /**
+   * Settings namespace whose section configures this route; the model
+   * discovery under it answers the Models page.
+   */
+  settingsNs?: string | undefined
 }
 
 /**
  * Build the pi-ai profile for the route.
- * @param options - endpoint, credential reference, and default depth.
+ * @param options - endpoint, credential reference, default depth, and models.
  * @returns the provider profile handed to the adapter.
  */
 export function minimaxProfile(options: MiniMaxRouteOptions): PiAiProviderProfile {
@@ -134,7 +111,7 @@ export function minimaxProfile(options: MiniMaxRouteOptions): PiAiProviderProfil
     api: 'anthropic-messages',
     baseURL: options.baseURL,
     apiKeyEnv: credential,
-    models: minimaxModels(),
+    models: minimaxCatalog(options.additionalModels?.() ?? []),
     defaultContextWindow: CONTEXT_WINDOW,
     defaultMaxTokens: MAX_OUTPUT_TOKENS,
     reasoning: options.reasoningEffort ?? MINIMAX_DEFAULT_EFFORT,
@@ -173,21 +150,78 @@ async function resolveApiKey(ctx: Context, ref: CredentialRef): Promise<string> 
   }
   throw new LlmError(
     `llm-minimax: no API key for provider route "${MINIMAX_PROVIDER}"; store ${ref} through the credentials`
-    + ` service (the web Models page writes it), or export ${ref} in the launching environment`,
+    + ' service (the web Models page writes it), or export it in the launching environment',
     'MISSING_CREDENTIAL',
   )
 }
 
 /**
+ * Answer the Models page with the models MiniMax currently advertises.
+ *
+ * The listing carries ids alone, so each answer carries the facts this build
+ * derives for that id; a surface that offers a model to the user therefore
+ * shows the capabilities the route would serve it with.
+ * @param ctx - plugin context carrying the credentials service.
+ * @param options - the route's endpoint, credential reference, and namespace.
+ * @returns the discovery callback registered on the model-discovery seam.
+ */
+function modelDiscovery(
+  ctx: Context,
+  options: MiniMaxRouteOptions,
+): (request: { provider?: string; baseURL?: string; apiKey?: string }, signal?: AbortSignal) => Promise<{
+  id: string
+  name?: string
+  contextWindow?: number
+  inputModalities?: readonly ('text' | 'image')[]
+}[]> {
+  return async (request, signal) => {
+    if (request.provider !== undefined && request.provider !== MINIMAX_PROVIDER) {
+      throw new LlmError(
+        `llm-minimax: the model discovery answers route "${MINIMAX_PROVIDER}", not "${request.provider}"`,
+        'INVALID_DISCOVERY',
+      )
+    }
+    const baseURL = request.baseURL ?? options.baseURL
+    const apiKey = request.apiKey ?? await resolveApiKey(ctx, credentialRef(options.apiKeyEnv))
+    const listed = await fetchMiniMaxModelList({
+      baseURL,
+      apiKey,
+      ...signal === undefined ? {} : { signal },
+    })
+    return listed.map((model) => {
+      const facts = minimaxModelFacts(model.id)
+      return {
+        id: model.id,
+        name: model.name,
+        contextWindow: facts.contextWindow,
+        inputModalities: [...facts.input],
+      }
+    })
+  }
+}
+
+/**
  * Register the route on the LLM seam.
  * @param ctx - plugin context with the LLM registry injected.
- * @param options - endpoint, credential reference, and default depth.
+ * @param options - endpoint, credential reference, default depth, and models.
  */
 export function registerMiniMaxProvider(ctx: Context, options: MiniMaxRouteOptions): void {
-  const profiles = resolveProfiles({ [MINIMAX_PROVIDER]: minimaxProfile(options) }, 'deferred')
+  // The catalog follows the configuration live: a settings write reaches the
+  // next request without a restart, and the profile is rebuilt only when the
+  // models themselves changed.
+  let catalogModels: readonly MiniMaxModelConfig[] | undefined
+  let profiles = resolveProfiles({ [MINIMAX_PROVIDER]: minimaxProfile(options) }, 'deferred')
+  const currentProfiles = (): ReadonlyMap<string, ResolvedPiAiProviderProfile> => {
+    const models = options.additionalModels?.() ?? []
+    if (models !== catalogModels) {
+      catalogModels = models
+      profiles = resolveProfiles({ [MINIMAX_PROVIDER]: minimaxProfile(options) }, 'deferred')
+    }
+    return profiles
+  }
   const degraded = new Set<string>()
   const adapter = new PiAiAdapter({
-    profiles: () => profiles,
+    profiles: () => currentProfiles(),
     resolveApiKey: async () => resolveApiKey(ctx, credentialRef(options.apiKeyEnv)),
     auth: {
       credentials: credentialStoreFrom(ctx),
@@ -211,6 +245,9 @@ export function registerMiniMaxProvider(ctx: Context, options: MiniMaxRouteOptio
     },
   })
   ctx.llm.registerAdapter([MINIMAX_PROVIDER], adapter)
+  if (options.settingsNs !== undefined && options.settingsNs.length > 0) {
+    ctx.llm.registerModelDiscovery(options.settingsNs, modelDiscovery(ctx, options))
+  }
   ctx.on('llm/quota-window', async (request, next): Promise<QuotaWindowPlan | undefined> => {
     if (request.provider !== MINIMAX_PROVIDER) return next()
     if (request.signal.aborted) return { window: 'unknown' }
